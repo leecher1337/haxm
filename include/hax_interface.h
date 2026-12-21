@@ -159,6 +159,13 @@ struct hax_tunnel {
         } nmi;
     };
     uint64_t apic_base;
+    /* HAX_CAP_MMIO_DONE_EXIT: set by user space when it has serviced a
+     * HAX_EXIT_FAST_MMIO.  Once the in-kernel emulator has finished that
+     * instruction on the next run, the run returns HAX_EXIT_MMIO_DONE with
+     * the post-instruction state instead of entering the guest (so user space
+     * can continue the guest itself).  Cleared by the kernel. */
+    uint32_t mmio_done_exit;
+    uint32_t pad1;
 } PACKED;
 
 struct hax_fastmmio {
@@ -226,6 +233,8 @@ struct hax_module_version {
 // FAULTISMMIO as INVALIDUVA -> NULL block -> kernel crash, so user mode MUST
 // check this bit before using FAULTISMMIO.
 #define HAX_CAP_RAM_FAULTISMMIO    (1 << 10)
+// hax_tunnel.mmio_done_exit / HAX_EXIT_MMIO_DONE are supported.
+#define HAX_CAP_MMIO_DONE_EXIT     (1 << 11)
 
 struct hax_capabilityinfo {
     /*

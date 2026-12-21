@@ -1700,7 +1700,16 @@ int vcpu_execute(struct vcpu_t *vcpu)
             err = HAX_EXIT;
             goto out;
         }
+        if (htun->mmio_done_exit) {
+            /* instruction finished: hand the post-instruction state to user
+             * space instead of entering the guest */
+            htun->mmio_done_exit = 0;
+            htun->_exit_status = HAX_EXIT_MMIO_DONE;
+            err = HAX_EXIT;
+            goto out;
+        }
     }
+    htun->mmio_done_exit = 0;
     err = cpu_vmx_execute(vcpu, htun);
     vcpu_is_panic(vcpu);
 out:

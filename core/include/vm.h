@@ -127,7 +127,8 @@ enum exit_status {
     HAX_EXIT_NMI,
     HAX_EXIT_COALESCED_MMIO,
     HAX_EXIT_STRING_MMIO,
-    HAX_EXIT_TIMER          /* benign forced exit (async kick); userspace re-iterates */
+    HAX_EXIT_TIMER,         /* benign forced exit (async kick); userspace re-iterates */
+    HAX_EXIT_MMIO_DONE      /* pending MMIO instruction finished (mmio_done_exit) */
 };
 
 enum run_flag {

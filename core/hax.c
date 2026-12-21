@@ -349,6 +349,7 @@ int hax_get_capability(void *buf, int bufLeng, int *outLength)
         // mode keys on this before using FAULTISMMIO so an old driver without
         // the fix is never asked to (which would crash the kernel).
         cap->winfo |= HAX_CAP_RAM_FAULTISMMIO;
+        cap->winfo |= HAX_CAP_MMIO_DONE_EXIT;
         if (cpu_data->vmx_info._ept_cap) {
             cap->winfo |= HAX_CAP_EPT;
         }
