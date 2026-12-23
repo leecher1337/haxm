@@ -223,7 +223,7 @@ static const struct em_opcode_t opcode_table[256] = {
     X2(N),
     I2_BV(em_mov, op_di, op_acc, op_none, INSN_MOV | INSN_REP), /* stos{b,w,d,q} */
     I2_BV(em_mov, op_acc, op_si, op_none, INSN_MOV | INSN_REP), /* lods{b,w,d,q} */
-    X2(N),
+    F2_BV(em_cmp, op_acc, op_di, op_none, INSN_REPX), /* scas{b,w,d,q}: acc - [es:di] */
     /* 0xB0 - 0xBF */
     X16(N),
     /* 0xC0 - 0xCF */
@@ -1174,6 +1174,10 @@ restart:
         register_add(ctxt, REG_RDI, ctxt->operand_size *
             ((ctxt->rflags & RFLAGS_DF) ? -1LL : +1LL));
     }
+    if (opcode->decode_src1 == decode_op_di) {   /* scas: [es:di] is a source */
+        register_add(ctxt, REG_RDI, ctxt->operand_size *
+            ((ctxt->rflags & RFLAGS_DF) ? -1LL : +1LL));
+    }
     if (opcode->decode_src1 == decode_op_si) {
         register_add(ctxt, REG_RSI, ctxt->operand_size *
             ((ctxt->rflags & RFLAGS_DF) ? -1LL : +1LL));
@@ -1184,8 +1188,9 @@ restart:
             decode_operands(ctxt);
             goto restart;
         }
-        if ((ctxt->rep == PREFIX_REPNE && (ctxt->rflags & RFLAGS_ZF)) ||
-            (ctxt->rep == PREFIX_REPE && !(ctxt->rflags & RFLAGS_ZF))) {
+        /* Repeat while the condition holds: REPE while ZF=1, REPNE while ZF=0 */
+        if ((ctxt->rep == PREFIX_REPNE && !(ctxt->rflags & RFLAGS_ZF)) ||
+            (ctxt->rep == PREFIX_REPE && (ctxt->rflags & RFLAGS_ZF))) {
             decode_operands(ctxt);
             goto restart;
         }
