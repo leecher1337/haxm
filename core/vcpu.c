@@ -3634,18 +3634,48 @@ static int exit_dr_access(struct vcpu_t *vcpu, struct hax_tunnel *htun)
     return HAX_RESUME;
 }
 
+// Address-size mask of the OUTS/INS that caused this exit: the count
+// register (REP) and SI/DI are only updated within this width, as on real
+// hardware -- a real-mode OUTSB changes SI, never the upper half of ESI.
+// Taken from the VM-exit instruction-information field when the CPU reports
+// it for INS/OUTS (IA32_VMX_BASIC bit 54), else the default from the mode.
+static uint64_t string_io_addr_mask(struct vcpu_t *vcpu)
+{
+    struct vcpu_state_t *state = vcpu->state;
+    struct per_cpu_data *cpu_data = current_cpu_data();
+    uint addrsize;
+
+    if (cpu_data->vmx_info._basic_info & ((uint64_t)1 << 54)) {
+        instruction_info_t info;
+        info.raw = vmread(vcpu, VM_EXIT_INFO_INSTRUCTION_INFO);
+        addrsize = info.addrsize;               // 0: 16, 1: 32, 2: 64 bit
+    } else if (!(state->_cr0 & CR0_PE) || (state->_rflags & EFLAGS_VM)) {
+        addrsize = 0;
+    } else if ((state->_efer & IA32_EFER_LMA) && state->_cs.long_mode) {
+        addrsize = 2;
+    } else {
+        addrsize = state->_cs.operand_size ? 1 : 0;
+    }
+    return addrsize == 0 ? 0xFFFFULL : addrsize == 1 ? 0xFFFFFFFFULL : ~0ULL;
+}
+
 static int handle_string_io(struct vcpu_t *vcpu, exit_qualification_t *qual,
                             struct hax_tunnel *htun)
 {
     struct vcpu_state_t *state = vcpu->state;
-    uint64_t count, total_size;
+    uint64_t count, total_size, mask, delta;
     uint elem_size, n, copy_size;
     hax_vaddr_t gla, start_gva;
 
     // 1 indicates string I/O (i.e. OUTS or INS)
     htun->io._flags = 1;
 
-    count = qual->io.rep ? state->_rcx : 1;
+    // Only a REP form uses (and decrements) the count register; a plain
+    // OUTSB/INSB moves one element and leaves (R/E)CX alone.  Decrementing
+    // RCX for it broke loops like "outsb; outsb; outsb; dec cl; jne" (palette
+    // upload: CL dropped by 4 per pass and missed 0 -> endless loop).
+    mask  = string_io_addr_mask(vcpu);
+    count = qual->io.rep ? (state->_rcx & mask) : 1;
     elem_size = htun->io._size;
     total_size = count * elem_size;
 
@@ -3683,23 +3713,19 @@ static int handle_string_io(struct vcpu_t *vcpu, exit_qualification_t *qual,
         }
     }
 
-    state->_rcx -= n;
+    if (qual->io.rep) {
+        state->_rcx = (state->_rcx & ~mask) | ((state->_rcx - n) & mask);
+    }
     if (n == count) {
         advance_rip(vcpu);
     }
 
-    if (state->_rflags & EFLAGS_DF) {
-        if (qual->io.direction == HAX_IO_OUT) {
-            state->_rsi -= copy_size;
-        } else {
-            state->_rdi -= copy_size;
-        }
+    delta = (state->_rflags & EFLAGS_DF) ? (uint64_t)0 - copy_size
+                                         : (uint64_t)copy_size;
+    if (qual->io.direction == HAX_IO_OUT) {
+        state->_rsi = (state->_rsi & ~mask) | ((state->_rsi + delta) & mask);
     } else {
-        if (qual->io.direction == HAX_IO_OUT) {
-            state->_rsi += copy_size;
-        } else {
-            state->_rdi += copy_size;
-        }
+        state->_rdi = (state->_rdi & ~mask) | ((state->_rdi + delta) & mask);
     }
 
     htun->_exit_status = HAX_EXIT_IO;
